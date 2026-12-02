@@ -8,17 +8,48 @@ Terraform is validated (not yet applied). The CronJob manifest is written and de
 
 ## Layout
 
-- `.gitlab-ci.yml`: pipeline definition
-- `Dockerfile`: container image for the job
-- `k8s/`: Kubernetes manifests
+- `copy_job.py`: the copy job
+- `tests/`: pytest suite with mocked S3
+- `Dockerfile.copy-job`: container image for the copy job
+- `Dockerfile`: placeholder image from the first pipeline exercise
+- `terraform/`: destination bucket, IRSA copy role, and provider-side grant (`terraform/provider/`)
+- `k8s/`: Kubernetes manifests (`copy-job-cronjob.yaml`, plus `deployment.yaml` and `servicemonitor.yaml`)
+- `.github/workflows/ci.yml`: CI pipeline (GitHub Actions)
 - `hello.sh`: placeholder payload from the first pipeline exercise
+
+## Flow
+
+```mermaid
+flowchart TD
+    CJ["CronJob s3-copy-job<br/>every 15 min, no overlapping runs"] --> POD["Pod<br/>non-root, read-only root FS"]
+    POD -->|"AssumeRoleWithWebIdentity<br/>(IRSA, this service account only)"| ROLE["IAM role s3-copy-job<br/>least privilege"]
+    ROLE --> SRC[("Provider bucket<br/>prefix incoming/<br/>Get and List only")]
+    ROLE --> DST[("Our bucket<br/>prefix trials/<br/>versioned, SSE-S3, TLS only")]
+    POD -->|"list objects, paginated"| SRC
+    SRC --> CHK{"HEAD destination key:<br/>same size?"}
+    CHK -->|yes| SKIP["Skip"]
+    CHK -->|no or missing| COPY["Managed copy"]
+    COPY --> VERIFY{"Destination size<br/>matches source?"}
+    COPY -.->|"write"| DST
+    VERIFY -->|yes| OK["copied += 1"]
+    VERIFY -->|no| FAIL["Record in failures, continue"]
+    COPY -->|"exception"| FAIL
+    OK --> END["End of run"]
+    SKIP --> END
+    FAIL --> END
+    END -->|"write failures.json to /scratch"| EXIT{"Any failures?"}
+    EXIT -->|no| DONE["Exit 0"]
+    EXIT -->|yes| RETRY["Exit 1: Job retries<br/>backoffLimit 2, 30 min deadline"]
+```
+
+**CI** (GitHub Actions, on push to `main`): `test`, `terraform`, and `manifests` run in parallel. When all three pass, `image` builds `Dockerfile.copy-job` and pushes it to GHCR, tagged with the commit SHA and `latest`.
 
 ## Planned design
 
-- Cross-account read from the provider bucket with a least-privilege IAM role.
-- Idempotent copy with checksum verification.
-- Failures routed to a dead-letter queue.
-- Destination bucket: owner-enforced ownership, versioning, KMS encryption.
+- Cross-account read from the provider bucket with a least-privilege IAM role. *(Implemented in Terraform.)*
+- Idempotent copy. *(Implemented as a size check only. Comparing ETags or checksums is not implemented yet.)*
+- Failures routed to a dead-letter queue. *(Not implemented. Failures are currently written to a pod-local file that is lost when the pod ends.)*
+- Destination bucket: owner-enforced ownership, versioning, KMS encryption. *(Ownership, versioning and TLS-only are implemented. Encryption is SSE-S3, not KMS yet.)*
 - Infrastructure in Terraform. Workload deployed as a Kubernetes CronJob.
 
 No AWS account access is shared. Credentials are never stored in this repo.
