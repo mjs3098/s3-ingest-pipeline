@@ -4,7 +4,7 @@ A small practice project: copy objects from a third-party S3 bucket into our own
 deployed to Kubernetes through a CI/CD pipeline.
 
 Status: work in progress. Pipeline, Kubernetes manifests and the copy job (with tests) are in place.
-Terraform and the CronJob manifest are next.
+Terraform is written and validated (not yet applied). The CronJob manifest is next.
 
 ## Layout
 
