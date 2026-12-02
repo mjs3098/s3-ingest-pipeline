@@ -1,0 +1,79 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Run tests (mocked S3, no AWS needed)
+        run: python -m pytest -q
+
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+      - name: Format check
+        run: terraform fmt -check -recursive terraform
+      - name: Validate root config
+        working-directory: terraform
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+      - name: Validate provider config
+        working-directory: terraform/provider
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+
+  manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install kubeconform
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz \
+            | tar -xz -C /usr/local/bin kubeconform
+      - name: Validate Kubernetes manifests
+        # ROLE_ARN_PLACEHOLDER etc. are string values, so schema checks still apply
+        run: kubeconform -strict -summary k8s/copy-job-cronjob.yaml
+
+  image:
+    # Build the copy-job image on every push to main. Pushing to GHCR uses the built-in
+    # GITHUB_TOKEN, so no AWS or registry secrets are stored in the repo.
+    needs: [test, terraform, manifests]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.copy-job
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}/s3-copy-job:${{ github.sha }}
+            ghcr.io/${{ github.repository }}/s3-copy-job:latest
