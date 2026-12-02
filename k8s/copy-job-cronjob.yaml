@@ -1,0 +1,75 @@
+# Runs the S3 copy job on a schedule. Configuration is in the ConfigMap below.
+# Image tag and role ARN are placeholders: the CI pipeline and Terraform output fill them in.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ingest
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: s3-copy-job
+  namespace: ingest
+  annotations:
+    # IRSA: the role ARN comes from `terraform output copy_job_role_arn`
+    eks.amazonaws.com/role-arn: ROLE_ARN_PLACEHOLDER
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: s3-copy-job-config
+  namespace: ingest
+data:
+  SOURCE_BUCKET: provider-bucket-placeholder
+  SOURCE_PREFIX: incoming/
+  DEST_BUCKET: our-bucket-placeholder
+  DEST_PREFIX: trials/
+  FAILURES_FILE: /scratch/failures.json
+  AWS_REGION: eu-west-1
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: s3-copy-job
+  namespace: ingest
+spec:
+  schedule: "*/15 * * * *"
+  concurrencyPolicy: Forbid          # never run two copies at once
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 2                # retry a failed run twice, then give up
+      activeDeadlineSeconds: 1800    # stop a stuck run after 30 minutes
+      template:
+        spec:
+          serviceAccountName: s3-copy-job
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: copy
+              image: IMAGE_PLACEHOLDER
+              envFrom:
+                - configMapRef:
+                    name: s3-copy-job-config
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                limits:
+                  memory: 512Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: scratch
+                  mountPath: /scratch   # the only writable path (failures.json)
+          volumes:
+            - name: scratch
+              emptyDir: {}

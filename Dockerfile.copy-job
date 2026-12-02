@@ -1,0 +1,19 @@
+# Image for the S3 copy job. Pinned slim Python so builds are repeatable.
+FROM python:3.13-slim
+
+# Don't write .pyc files, and send logs straight to stdout so Kubernetes captures them
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY copy_job.py .
+
+# Run as a non-root user
+RUN useradd --uid 10001 --create-home appuser
+USER 10001
+
+ENTRYPOINT ["python", "copy_job.py"]
