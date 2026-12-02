@@ -3,8 +3,8 @@
 A small practice project: copy objects from a third-party S3 bucket into our own bucket,
 deployed to Kubernetes through a CI/CD pipeline.
 
-Status: work in progress. Pipeline and Kubernetes manifests are in place. The copy job and
-Terraform are next.
+Status: work in progress. Pipeline, Kubernetes manifests and the copy job (with tests) are in place.
+Terraform and the CronJob manifest are next.
 
 ## Layout
 
@@ -22,3 +22,18 @@ Terraform are next.
 - Infrastructure in Terraform. Workload deployed as a Kubernetes CronJob.
 
 No AWS account access is shared. Credentials are never stored in this repo.
+
+## Copy job
+
+`copy_job.py` lists objects under the source prefix, skips any already copied with the same
+size, copies the rest with a managed transfer, and checks the destination size afterwards.
+Failures go to `failures.json` and the job exits non-zero, so the pipeline can flag them.
+
+Run the tests (mocked S3, no AWS account needed):
+
+```
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt
+AWS_ACCESS_KEY_ID=testing AWS_SECRET_ACCESS_KEY=testing AWS_DEFAULT_REGION=eu-west-1 .venv/bin/python -m pytest -q
+```
+
+Configuration is by environment variable: `SOURCE_BUCKET`, `SOURCE_PREFIX`, `DEST_BUCKET`, `DEST_PREFIX`.

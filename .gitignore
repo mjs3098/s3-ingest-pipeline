@@ -5,3 +5,4 @@
 .env
 builds/
 .DS_Store
+.venv/
