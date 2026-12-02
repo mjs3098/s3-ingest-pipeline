@@ -1,0 +1,81 @@
+stages:
+  - build
+  - test
+  - deploy
+
+# Applies to every job unless a job overrides it
+default:
+  image: alpine
+
+variables:
+  APP_NAME: "my-first-pipeline"
+
+create_file:
+  stage: build
+  script:
+    # Predefined variables: CI_COMMIT_SHORT_SHA, CI_COMMIT_REF_NAME
+    - echo "Building $APP_NAME at $CI_COMMIT_SHORT_SHA on $CI_COMMIT_REF_NAME"
+    - mkdir build
+    - touch build/somefile.text
+  artifacts:
+    paths:
+      - build/
+    expire_in: 1 hour   # artifact is deleted after an hour
+
+docker_build:
+  stage: build
+  tags: [local-mac]           # run on the Mac, so the image is arm64 like the kind node
+  retry:                      # retry network failures (e.g. registry connection refused) up to 2 times
+    max: 2
+    when: script_failure
+  before_script:
+    # Log in to this project's Container Registry (predefined CI_REGISTRY_* variables)
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  script:
+    - docker build -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA" .
+    - docker run --rm "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA" cat /app/index.html   # smoke test: the page is in the image
+    - docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA"
+
+test_file:
+  stage: test
+  needs: [create_file]  # start as soon as create_file finishes, not after the whole build stage
+  script:
+    - echo "Testing ..."
+    - ls -la build/
+    - test -f build/somefile.text
+
+# Only created when the pipeline runs on the default branch (main)
+publish_notice:
+  stage: test
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - 'echo "Running on default branch: $CI_DEFAULT_BRANCH"'
+
+# Only runs for merge request pipelines
+mr_notice:
+  stage: test
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    - echo "This is a merge request pipeline"
+
+# Deploy to the local kind cluster, only from the default branch
+deploy_kind:
+  stage: deploy
+  tags: [local-mac]
+  needs: [docker_build]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  variables:
+    KUBE_CONTEXT: kind-cka-practice
+    KUBE_NS: my-first-pipeline
+    IMAGE: "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA"
+  script:
+    - kubectl --context "$KUBE_CONTEXT" create namespace "$KUBE_NS" --dry-run=client -o yaml | kubectl --context "$KUBE_CONTEXT" apply -f -
+    # Lets the cluster pull the private image. Built from this job's own registry credentials.
+    - kubectl --context "$KUBE_CONTEXT" -n "$KUBE_NS" create secret docker-registry gitlab-registry --docker-server="$CI_REGISTRY" --docker-username="$CI_REGISTRY_USER" --docker-password="$CI_REGISTRY_PASSWORD" --dry-run=client -o yaml | kubectl --context "$KUBE_CONTEXT" -n "$KUBE_NS" apply -f -
+    - sed "s|IMAGE_PLACEHOLDER|$IMAGE|" k8s/deployment.yaml | kubectl --context "$KUBE_CONTEXT" -n "$KUBE_NS" apply -f -
+    - kubectl --context "$KUBE_CONTEXT" -n "$KUBE_NS" rollout status deployment/my-first-pipeline --timeout=120s
+    # Call the running app from inside the cluster and check the page content
+    - kubectl --context "$KUBE_CONTEXT" -n "$KUBE_NS" exec deploy/my-first-pipeline -- wget -qO- http://localhost:8080/ | grep -q "Hello from my first Docker image"
