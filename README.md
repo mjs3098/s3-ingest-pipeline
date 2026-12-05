@@ -69,3 +69,10 @@ AWS_ACCESS_KEY_ID=testing AWS_SECRET_ACCESS_KEY=testing AWS_DEFAULT_REGION=eu-we
 ```
 
 Configuration is by environment variable: `SOURCE_BUCKET`, `SOURCE_PREFIX`, `DEST_BUCKET`, `DEST_PREFIX`.
+
+## Architecture and CI
+
+Diagrams (rendered by GitHub): [docs/pipeline-diagram.md](docs/pipeline-diagram.md)
+
+- **CI:** GitHub Actions runs tests, Terraform checks and manifest validation on every push. On `main`, it builds the copy-job image and pushes it to GitHub Container Registry.
+- **Runtime (target):** a Kubernetes CronJob in the `ingest` namespace assumes an IAM role through its service account. The role reads only the provider's `incoming/` prefix and writes only to our `trials/` prefix, in a separate AWS account.
