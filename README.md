@@ -13,11 +13,8 @@ Terraform is validated (not yet applied). The CronJob manifest is written and de
 - `copy_job.py`: the copy job
 - `tests/`: pytest suite with mocked S3
 - `Dockerfile.copy-job`: container image for the copy job
-- `Dockerfile.hello-web`: example image: a static page served by busybox httpd
 - `terraform/`: destination bucket, IRSA copy role, and provider-side grant (`terraform/provider/`)
 - `k8s/copy-job-cronjob.yaml`: Namespace, ServiceAccount, ConfigMap and CronJob for the copy job
-- `k8s/hello-web.yaml`, `k8s/hello-web-servicemonitor.yaml`: example web workload and its Prometheus scrape config
-- `scripts/hello-web.sh`: generates the hello-web page at image build time
 - `.github/workflows/ci.yml`: CI pipeline (GitHub Actions)
 
 ## Flow
