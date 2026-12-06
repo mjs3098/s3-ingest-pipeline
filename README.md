@@ -80,12 +80,13 @@ The copy job has been run once against real S3 buckets in a single AWS account, 
 
 **Result:** `copied=1 skipped=0 failed=0`, exit code 0, `failures.json` as `[]`. The destination bucket contained `trials/a.csv`, 24 bytes, matching the source.
 
+**Cleanup:** both test buckets and their files were deleted after the runs.
+
 **Second run, same data:** `copied=0 skipped=1 failed=0`, exit code 0. The skip path works on real S3, so reruns don't duplicate files.
 
 **Not yet tested:**
 - A separate provider account, so the cross-account role and bucket policy are exercised.
 - Deployment as a Kubernetes CronJob with IRSA.
-- Cleanup of the test buckets.
 
 ## Architecture and CI
 
