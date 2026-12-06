@@ -6,6 +6,8 @@ deployed to Kubernetes through a CI/CD pipeline.
 Status: work in progress. Pipeline, Kubernetes manifests and the copy job (with tests) are in place.
 Terraform is validated (not yet applied). The CronJob manifest is written and deployable; not yet run on a cluster. CI (GitHub Actions) builds the copy-job image to GHCR on each push to main.
 
+**AWS deployment: not started.** The AWS organisation's service control policies restrict member accounts to `us-east-1`, `us-west-2` and `eu-north-1`. `eu-west-1` is blocked there, so deploy to `eu-north-1`. The `eu-west-1` default in the Terraform and the test commands below is a leftover and needs changing before deployment. Guardrail policies in the management account are not to be edited to get around this.
+
 ## Layout
 
 - `copy_job.py`: the copy job
