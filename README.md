@@ -6,7 +6,7 @@ deployed to Kubernetes through a CI/CD pipeline.
 Status: work in progress. Pipeline, Kubernetes manifests and the copy job (with tests) are in place.
 Terraform is validated (not yet applied). The CronJob manifest is written and deployable; not yet run on a cluster. CI (GitHub Actions) builds the copy-job image to GHCR on each push to main.
 
-**AWS deployment: not started.** The AWS organisation's service control policies restrict member accounts to `us-east-1`, `us-west-2` and `eu-north-1`. `eu-west-1` is blocked there, so deploy to `eu-north-1`. The `eu-west-1` default in the Terraform and the test commands below is a leftover and needs changing before deployment. The organisation's guardrail policies should not be edited to work around this.
+**AWS live test: first run done** (single account, see [Live run](#live-run-on-aws)). **Cross-account and cluster deployment: not started.** The AWS organisation's service control policies restrict member accounts to `us-east-1`, `us-west-2` and `eu-north-1`. `eu-west-1` is blocked there, so deploy to `eu-north-1`. The `eu-west-1` default in the Terraform and the test commands below is a leftover and needs changing before deployment. The organisation's guardrail policies should not be edited to work around this.
 
 ## Layout
 
@@ -64,10 +64,27 @@ Run the tests (mocked S3, no AWS account needed):
 
 ```
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt
-AWS_ACCESS_KEY_ID=testing AWS_SECRET_ACCESS_KEY=testing AWS_DEFAULT_REGION=eu-west-1 .venv/bin/python -m pytest -q
+AWS_ACCESS_KEY_ID=testing AWS_SECRET_ACCESS_KEY=testing AWS_DEFAULT_REGION=eu-north-1 .venv/bin/python -m pytest -q
 ```
 
 Configuration is by environment variable: `SOURCE_BUCKET`, `SOURCE_PREFIX`, `DEST_BUCKET`, `DEST_PREFIX`.
+
+## Live run on AWS
+
+The copy job has been run once against real S3 buckets in a single AWS account, in `eu-north-1`. Both buckets had public access blocked.
+
+**Steps run from CloudShell:**
+1. Created a provider bucket and a destination bucket, and uploaded `incoming/a.csv` to the provider bucket.
+2. Uploaded `copy_job.py` to CloudShell.
+3. Set `SOURCE_BUCKET`, `DEST_BUCKET`, `SOURCE_PREFIX=incoming/`, `DEST_PREFIX=trials/` and `AWS_REGION=eu-north-1`, then ran `python3 copy_job.py`.
+
+**Result:** `copied=1 skipped=0 failed=0`, exit code 0, `failures.json` as `[]`. The destination bucket contained `trials/a.csv`, 24 bytes, matching the source.
+
+**Not yet tested:**
+- A second run, to confirm the skip path on real S3.
+- A separate provider account, so the cross-account role and bucket policy are exercised.
+- Deployment as a Kubernetes CronJob with IRSA.
+- Cleanup of the test buckets.
 
 ## Architecture and CI
 
