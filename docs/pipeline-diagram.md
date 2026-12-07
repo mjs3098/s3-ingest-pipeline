@@ -40,20 +40,3 @@ flowchart LR
 ```
 
 The dotted arrows show relationships that are set up but not yet run against real AWS.
-
-## 3. What happens when you deploy a service to Kubernetes
-
-`kubectl apply` sends a manifest to the cluster. Each step below hands off to the next.
-
-```mermaid
-flowchart TD
-    A["kubectl apply -f deployment.yaml"] --> B["API server<br/>authenticate and authorise"]
-    B --> C["Admission controllers<br/>mutate, then validate"]
-    C --> D[("etcd<br/>desired state saved")]
-    D --> E["Deployment controller<br/>creates a ReplicaSet"]
-    E --> F["ReplicaSet controller<br/>creates Pods"]
-    F --> G["Scheduler<br/>filter and score nodes, assign each Pod"]
-    G --> H["kubelet on the node<br/>pull image, CNI network, volumes, start containers"]
-    H --> I["Readiness probe passes"]
-    I --> J["Endpoints updated<br/>kube-proxy routes Service traffic to ready Pods"]
-```
